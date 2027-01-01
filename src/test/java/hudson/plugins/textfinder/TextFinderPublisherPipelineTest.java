@@ -13,6 +13,36 @@ import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 class TextFinderPublisherPipelineTest {
 
     @Test
+    void expandsScopedVariableInFileSet(JenkinsRule rule) throws Exception {
+        WorkflowJob project = rule.createProject(WorkflowJob.class);
+        project.setDefinition(new CpsFlowDefinition("""
+                node {
+                  withEnv(['REPORT=report.log']) {
+                    writeFile file: 'report.log', text: 'foobar'
+                    findText(textFinders: [textFinder(regexp: 'foobar', fileSet: '${REPORT}', buildResult: 'SUCCESS')])
+                  }
+                }
+                """, true));
+        WorkflowRun build = rule.buildAndAssertSuccess(project);
+        TestUtils.assertFileContainsMatch(new File(TestUtils.getWorkspace(build), "report.log"), "foobar", rule, build);
+    }
+
+    @Test
+    void emptyExpandedFileSetDoesNotSearchEntireWorkspace(JenkinsRule rule) throws Exception {
+        WorkflowJob project = rule.createProject(WorkflowJob.class);
+        project.setDefinition(new CpsFlowDefinition("""
+                node {
+                  withEnv(['REPORTS=, ']) {
+                    writeFile file: 'unrelated.log', text: 'foobar'
+                    findText(textFinders: [textFinder(regexp: 'foobar', fileSet: '$REPORTS')])
+                  }
+                }
+                """, true));
+        WorkflowRun build = rule.buildAndAssertStatus(Result.UNSTABLE, project);
+        rule.assertLogContains("[Text Finder] File set '$REPORTS' is empty", build);
+    }
+
+    @Test
     void successIfFoundInFile(JenkinsRule rule) throws Exception {
         WorkflowJob project = rule.createProject(WorkflowJob.class);
         project.setDefinition(new CpsFlowDefinition(

@@ -2,6 +2,7 @@ package hudson.plugins.textfinder;
 
 import edu.umd.cs.findbugs.annotations.NonNull;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import hudson.EnvVars;
 import hudson.Extension;
 import hudson.FilePath;
 import hudson.Functions;
@@ -35,7 +36,6 @@ import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 import jenkins.MasterToSlaveFileCallable;
 import jenkins.tasks.SimpleBuildStep;
-import org.apache.tools.ant.DirectoryScanner;
 import org.apache.tools.ant.Project;
 import org.apache.tools.ant.types.FileSet;
 import org.jenkinsci.Symbol;
@@ -246,18 +246,20 @@ public class TextFinderPublisher extends Recorder implements Serializable, Simpl
     public void perform(
             @NonNull Run<?, ?> run,
             @NonNull FilePath workspace,
+            @NonNull EnvVars env,
             @NonNull Launcher launcher,
             @NonNull TaskListener listener)
             throws InterruptedException, IOException {
         for (TextFinder textFinder : textFinders) {
-            findText(textFinder, run, workspace, listener);
+            findText(textFinder, run, workspace, env, listener);
         }
     }
 
     /** Indicates an orderly abortion of the processing. */
     private static final class AbortException extends RuntimeException {}
 
-    private static void findText(TextFinder textFinder, Run<?, ?> run, FilePath workspace, TaskListener listener)
+    private static void findText(
+            TextFinder textFinder, Run<?, ?> run, FilePath workspace, EnvVars env, TaskListener listener)
             throws IOException, InterruptedException {
         try {
             PrintStream logger = listener.getLogger();
@@ -272,18 +274,19 @@ public class TextFinderPublisher extends Recorder implements Serializable, Simpl
                         + "' in console output.");
             }
 
-            if (textFinder.getFileSet() != null) {
+            String fileSet = textFinder.getFileSet();
+            if (fileSet != null) {
                 logger.println("[Text Finder] Searching for pattern '"
                         + textFinder.getRegexp()
                         + "' in file set '"
-                        + textFinder.getFileSet()
+                        + fileSet
                         + "'...");
                 RemoteOutputStream ros = new RemoteOutputStream(logger);
-                foundText |= workspace.act(new FileChecker(ros, textFinder.getFileSet(), textFinder.getRegexp()));
+                foundText |= workspace.act(new FileChecker(ros, fileSet, env.expand(fileSet), textFinder.getRegexp()));
                 logger.println("[Text Finder] Finished searching for pattern '"
                         + textFinder.getRegexp()
                         + "' in file set '"
-                        + textFinder.getFileSet()
+                        + fileSet
                         + "'.");
             }
 
@@ -414,12 +417,28 @@ public class TextFinderPublisher extends Recorder implements Serializable, Simpl
 
         private final RemoteOutputStream ros;
         private final String fileSet;
+        private final String includes;
         private final String regexp;
 
-        public FileChecker(RemoteOutputStream ros, String fileSet, String regexp) {
+        public FileChecker(RemoteOutputStream ros, String fileSet, String includes, String regexp) {
             this.ros = ros;
             this.fileSet = fileSet;
+            this.includes = includes;
             this.regexp = regexp;
+        }
+
+        private String[] getIncludedFiles(File ws) {
+            // Ant includes the entire workspace if no patterns remain after expansion.
+            if (includes.replace(',', ' ').isBlank()) {
+                return new String[0];
+            }
+
+            FileSet fs = new FileSet();
+            Project p = new Project();
+            fs.setProject(p);
+            fs.setDir(ws);
+            fs.setIncludes(includes);
+            return fs.getDirectoryScanner(p).getIncludedFiles();
         }
 
         @Override
@@ -427,16 +446,7 @@ public class TextFinderPublisher extends Recorder implements Serializable, Simpl
             PrintStream logger =
                     new PrintStream(ros, true, Charset.defaultCharset().toString());
 
-            // Collect list of files for searching
-            FileSet fs = new FileSet();
-            Project p = new Project();
-            fs.setProject(p);
-            fs.setDir(ws);
-            fs.setIncludes(fileSet);
-            DirectoryScanner ds = fs.getDirectoryScanner(p);
-
-            // Any files in the final set?
-            String[] files = ds.getIncludedFiles();
+            String[] files = getIncludedFiles(ws);
             if (files.length == 0) {
                 logger.println("[Text Finder] File set '" + fileSet + "' is empty");
                 throw new AbortException();

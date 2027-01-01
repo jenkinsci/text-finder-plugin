@@ -25,6 +25,23 @@ import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 class TextFinderPublisherFreestyleTest {
 
     @Test
+    void expandsBuildNumberInFileSet(JenkinsRule rule) throws Exception {
+        FreeStyleProject project = rule.createFreeStyleProject();
+        project.getBuildersList().add(new TestWriteFileBuilder("Maven-1.log", TestUtils.UNIQUE_TEXT));
+        TextFinder textFinder = new TextFinder(TestUtils.UNIQUE_TEXT);
+        textFinder.setFileSet("Maven-$BUILD_NUMBER.log");
+        textFinder.setBuildResult(Result.SUCCESS.toString());
+        TextFinderPublisher publisher = new TextFinderPublisher();
+        publisher.setTextFinders(Collections.singletonList(textFinder));
+        project.getPublishersList().add(publisher);
+
+        FreeStyleBuild build = rule.buildAndAssertSuccess(project);
+        TestUtils.assertFileContainsMatch(
+                new File(build.getWorkspace().getRemote(), "Maven-1.log"), TestUtils.UNIQUE_TEXT, rule, build);
+        assertEquals("Maven-$BUILD_NUMBER.log", textFinder.getFileSet());
+    }
+
+    @Test
     void successIfFoundInFile(JenkinsRule rule) throws Exception {
         FreeStyleProject project = rule.createFreeStyleProject();
         project.getBuildersList().add(new TestWriteFileBuilder(TestUtils.FILE_SET, TestUtils.UNIQUE_TEXT));
