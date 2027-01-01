@@ -42,6 +42,8 @@ The regular expression uses the syntax supported by the Java https://docs.oracle
 The file set specifies the path to the files to search, relative to the workspace root.
 This can use wildcards, like `logs/**/*/*.txt`.
 See the documentation for the `@includes` attribute of the Ant https://ant.apache.org/manual/Types/fileset.html[`FileSet`] type for details.
+Text Finder expands environment variables in the file set before matching files.
+For example, `Maven-$BUILD_NUMBER.log` matches `Maven-5.log` for build 5.
 
 To also check the console log, use the following syntax:
 
